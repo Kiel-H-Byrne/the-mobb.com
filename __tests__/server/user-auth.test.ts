@@ -8,6 +8,7 @@ import {
 } from "@app/actions/user-auth";
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { createSessionToken } from "@/util/session";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockCookieStore = {
@@ -169,20 +170,13 @@ describe("User Authentication & Session Management", () => {
     });
 
     it("returns user payload when valid signed session cookie is present", async () => {
-      const secret =
-        process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY ||
-        process.env.ADMIN_PASSWORD ||
-        "mobb-secure-community-auth-secret-key-2026";
-
       const payload = {
         id: "user-abc",
         email: "kiel@mobb.com",
         name: "Kiel",
         role: "ADMIN",
       };
-      const data = JSON.stringify(payload);
-      const sig = crypto.createHmac("sha256", secret).update(data).digest("hex");
-      const validToken = Buffer.from(JSON.stringify({ data, sig })).toString("base64url");
+      const validToken = createSessionToken(payload);
 
       mockCookieStore.get.mockImplementation((name: string) => {
         if (name === "mobb_user_session") return { value: validToken };
@@ -214,19 +208,12 @@ describe("User Authentication & Session Management", () => {
 
   describe("checkAdmin with user session", () => {
     it("recognizes logged in user with role ADMIN", async () => {
-      const secret =
-        process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY ||
-        process.env.ADMIN_PASSWORD ||
-        "mobb-secure-community-auth-secret-key-2026";
-
       const payload = {
         id: "admin-1",
         email: "admin@mobb.com",
         role: "ADMIN",
       };
-      const data = JSON.stringify(payload);
-      const sig = crypto.createHmac("sha256", secret).update(data).digest("hex");
-      const validToken = Buffer.from(JSON.stringify({ data, sig })).toString("base64url");
+      const validToken = createSessionToken(payload);
 
       mockCookieStore.get.mockImplementation((name: string) => {
         if (name === "mobb_user_session") return { value: validToken };

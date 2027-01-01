@@ -66,8 +66,10 @@ GEMINI_API_KEY="your_gemini_api_key"
 OPENAI_API_KEY="your_openai_api_key"
 SERP_API_KEY="your_serp_api_key"
 
-# Admin Auth (Simple mock auth for current MVP)
+# Auth (each is required; the feature it protects is disabled without it)
+SESSION_SECRET="long_random_string"   # openssl rand -hex 32
 ADMIN_PASSWORD="your_secure_password"
+CRON_SECRET="another_long_random_string"
 NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="your_base64_encryption_key"
 ```
 

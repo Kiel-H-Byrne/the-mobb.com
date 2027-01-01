@@ -3,20 +3,22 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic"; // Ensure the route is never cached
 
-// Vercel Cron will send this header if configured
-const CRON_SECRET = process.env.CRON_SECRET;
-
 export async function GET(request: Request) {
   console.log("CRON: Initiating /api/cron/scout...");
 
+  // Vercel Cron sends this header when CRON_SECRET is set on the project
+  const secret = process.env.CRON_SECRET;
   const authHeader = request.headers.get("authorization");
-  if (CRON_SECRET && authHeader !== `Bearer ${CRON_SECRET}`) {
-    if (process.env.NODE_ENV !== "development") {
-      console.warn(
-        "CRON: Unauthorized attempt. Invalid or missing authorization header.",
-      );
-      return new Response("Unauthorized", { status: 401 });
-    }
+  if (
+    process.env.NODE_ENV !== "development" &&
+    (!secret || authHeader !== `Bearer ${secret}`)
+  ) {
+    console.warn(
+      secret
+        ? "CRON: Unauthorized attempt. Invalid or missing authorization header."
+        : "CRON: CRON_SECRET is not set; refusing to run.",
+    );
+    return new Response("Unauthorized", { status: 401 });
   }
 
   try {

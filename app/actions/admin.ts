@@ -4,11 +4,16 @@ import clientPromise, { DB_NAME } from "@/db/mongodb";
 import { CurationReport, ListingReport, PendingListing } from "@/db/Types";
 import { fetchLinkPreview, LinkPreviewData } from "@/util/linkPreview";
 import { runScout, ScoutResult } from "@/util/scout";
+import {
+  createSessionToken,
+  hasSessionSecret,
+  verifySessionToken,
+} from "@/util/session";
+import crypto from "crypto";
 import { Db, ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@app/actions/user-auth";
-// Temporary Simple Auth Mock
 import { cookies } from "next/headers";
 
 function normalizeAddress(address: any) {
@@ -23,35 +28,50 @@ function normalizeAddress(address: any) {
   return "";
 }
 
+const ADMIN_COOKIE = "mobb_admin_token";
+const ADMIN_MAX_AGE_SECONDS = 60 * 60 * 12; // 12 hours
+
 export async function checkAdmin() {
-  const cookieStore = await cookies();
-  const isAdmin = cookieStore.get("mobb_admin_token");
-  if (isAdmin && isAdmin.value === "true") {
+  const token = (await cookies()).get(ADMIN_COOKIE)?.value;
+  if (
+    token &&
+    verifySessionToken<{ role: string }>(token)?.role === "ADMIN"
+  ) {
     return true;
   }
   const user = await getCurrentUser();
-  if (user && user.role === "ADMIN") {
-    return true;
-  }
-  return false;
+  return user?.role === "ADMIN";
 }
 
 export async function loginAdmin(password: string) {
-  // Simple env password for MVP protection, or fallback to 'admin'
-  const validPassword = process.env.ADMIN_PASSWORD || "mobbadmin123";
-  if (password === validPassword) {
-    (await cookies()).set("mobb_admin_token", "true", {
-      httpOnly: true,
-      secure: true,
-      path: "/",
-    });
-    return { success: true };
+  const validPassword = process.env.ADMIN_PASSWORD;
+  if (!validPassword || !hasSessionSecret()) {
+    return { success: false, error: "Admin sign-in is not configured." };
   }
-  return { success: false, error: "Invalid password" };
+
+  // Compare digests so the check takes the same time for any input
+  const digest = (value: string) =>
+    crypto.createHash("sha256").update(String(value)).digest();
+  if (!crypto.timingSafeEqual(digest(password), digest(validPassword))) {
+    return { success: false, error: "Invalid password" };
+  }
+
+  (await cookies()).set(
+    ADMIN_COOKIE,
+    createSessionToken({ role: "ADMIN" }, ADMIN_MAX_AGE_SECONDS),
+    {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: ADMIN_MAX_AGE_SECONDS,
+      path: "/",
+    },
+  );
+  return { success: true };
 }
 
 export async function logoutAdmin() {
-  (await cookies()).delete("mobb_admin_token");
+  (await cookies()).delete(ADMIN_COOKIE);
   revalidatePath("/admin/reviews");
 }
 
