@@ -4,17 +4,19 @@
 import clientPromise, { DB_NAME } from "@/db/mongodb";
 import { User } from "@/db/Types";
 import { sendLoginNotificationEmail, sendWelcomeEmail } from "@/util/email";
+import {
+  createSessionToken,
+  hasSessionSecret,
+  SESSION_MAX_AGE_SECONDS,
+  SessionUser,
+  verifySessionToken,
+} from "@/util/session";
 import crypto from "crypto";
 import { ObjectId } from "mongodb";
 import { cookies, headers } from "next/headers";
 import { z } from "zod";
 
 const COOKIE_NAME = "mobb_user_session";
-const SESSION_SECRET =
-  process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY ||
-  process.env.ADMIN_PASSWORD ||
-  "mobb-secure-community-auth-secret-key-2026";
-
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
   const hash = crypto.scryptSync(password, salt, 64).toString("hex");
@@ -26,26 +28,6 @@ function verifyPassword(password: string, stored: string): boolean {
   if (!salt || !key) return false;
   const hash = crypto.scryptSync(password, salt, 64).toString("hex");
   return crypto.timingSafeEqual(Buffer.from(key, "hex"), Buffer.from(hash, "hex"));
-}
-
-function createSessionToken(payload: { id: string; email: string; name?: string; role: string }): string {
-  const data = JSON.stringify(payload);
-  const signature = crypto.createHmac("sha256", SESSION_SECRET).update(data).digest("hex");
-  return Buffer.from(JSON.stringify({ data, sig: signature })).toString("base64url");
-}
-
-function verifySessionToken(token: string): { id: string; email: string; name?: string; role: string } | null {
-  try {
-    const raw = Buffer.from(token, "base64url").toString("utf8");
-    const { data, sig } = JSON.parse(raw);
-    const expectedSig = crypto.createHmac("sha256", SESSION_SECRET).update(data).digest("hex");
-    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) {
-      return null;
-    }
-    return JSON.parse(data);
-  } catch {
-    return null;
-  }
 }
 
 const RegisterSchema = z.object({
@@ -71,6 +53,10 @@ export async function registerUser(input: {
 
   const { email, password, name } = parsed.data;
   const normalizedEmail = email.toLowerCase().trim();
+
+  if (!hasSessionSecret()) {
+    return { success: false, error: "Sign-in is temporarily unavailable." };
+  }
 
   try {
     const client = await clientPromise;
@@ -107,7 +93,7 @@ export async function registerUser(input: {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 30, // 30 days
+      maxAge: SESSION_MAX_AGE_SECONDS,
       path: "/",
     });
 
@@ -139,6 +125,10 @@ export async function loginUser(input: {
   const { email, password } = parsed.data;
   const normalizedEmail = email.toLowerCase().trim();
 
+  if (!hasSessionSecret()) {
+    return { success: false, error: "Sign-in is temporarily unavailable." };
+  }
+
   try {
     const client = await clientPromise;
     const db = client.db(DB_NAME);
@@ -167,7 +157,7 @@ export async function loginUser(input: {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 30, // 30 days
+      maxAge: SESSION_MAX_AGE_SECONDS,
       path: "/",
     });
 
@@ -214,7 +204,7 @@ export async function getCurrentUser(): Promise<{
     const token = cookieStore.get(COOKIE_NAME)?.value;
     if (!token) return null;
 
-    return verifySessionToken(token);
+    return verifySessionToken<SessionUser>(token);
   } catch {
     return null;
   }

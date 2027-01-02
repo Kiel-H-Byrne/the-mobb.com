@@ -1,5 +1,13 @@
 import '@testing-library/jest-dom';
 import { expect, vi } from 'vitest';
+import { createSessionToken } from './src/util/session';
+
+process.env.SESSION_SECRET = 'test-session-secret';
+
+// Server action tests run as a signed-in admin
+function adminToken() {
+    return createSessionToken({ role: 'ADMIN' });
+}
 
 /**
  * Custom snapshot serializer: replaces Date instances with "[Date]".
@@ -25,7 +33,7 @@ vi.mock('next/cache', () => ({
 vi.mock('next/headers', () => ({
     cookies: vi.fn(() => ({
         get: vi.fn((name: string) => {
-            if (name === 'mobb_admin_token') return { value: 'true' };
+            if (name === 'mobb_admin_token') return { value: adminToken() };
             return null;
         }),
         set: vi.fn(),
@@ -141,7 +149,7 @@ beforeEach(async () => {
     const { cookies, headers } = await import('next/headers');
     (cookies as any).mockImplementation(() => ({
         get: vi.fn((name: string) => {
-            if (name === 'mobb_admin_token') return { value: 'true' };
+            if (name === 'mobb_admin_token') return { value: adminToken() };
             return null;
         }),
         set: vi.fn(),
